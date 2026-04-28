@@ -44,14 +44,14 @@ const Sidebar = () => {
   const closeMenu = () => setIsOpen(false);
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 glass dark:glass bg-white/70 dark:bg-[#0a0e18]/80 border-b border-gray-200/50 dark:border-white/10">
+    <header className="fixed top-0 left-0 right-0 z-50 bg-white/80 dark:bg-[#0a0e18]/90 border-b border-gray-200/50 dark:border-white/10" style={{ backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)' }}>
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex h-16 items-center justify-between">
+        <div className="flex h-14 items-center justify-between">
           {/* Logo / Brand */}
           <div className="flex items-center gap-3">
             <Link to="/app" className="flex items-center gap-3 group" onClick={closeMenu}>
-              <img src={logo} alt="InsteaG Logo" className="h-10 w-auto rounded-lg transition-transform duration-300 group-hover:scale-105" />
-              <span className="text-gray-900 dark:text-white text-2xl font-bold tracking-tight font-[Outfit]">InsteaG</span>
+              <img src={logo} alt="InsteaG Logo" className="h-8 w-auto rounded-lg transition-transform duration-300 group-hover:scale-105" />
+              <span className="text-gray-900 dark:text-white text-xl font-bold tracking-tight font-[Outfit]">InsteaG</span>
             </Link>
           </div>
 
@@ -111,8 +111,17 @@ const Sidebar = () => {
         </div>
       </div>
 
+      {/* Mobile backdrop overlay */}
+      {isOpen && (
+        <div
+          className="md:hidden fixed inset-0 top-14 bg-black/30 z-40"
+          style={{ backdropFilter: 'blur(2px)', WebkitBackdropFilter: 'blur(2px)' }}
+          onClick={closeMenu}
+        />
+      )}
+
       {/* Mobile Navigation Dropdown */}
-      <div className={`md:hidden absolute top-16 left-0 right-0 glass dark:glass bg-white/90 dark:bg-[#0a0e18]/95 border-b border-gray-200/50 dark:border-white/10 shadow-lg transition-all duration-300 ease-in-out origin-top ${isOpen ? 'opacity-100 scale-y-100' : 'opacity-0 scale-y-0 pointer-events-none'}`}>
+      <div className={`md:hidden absolute top-14 left-0 right-0 z-50 bg-white dark:bg-[#0a0e18] border-b border-gray-200/50 dark:border-white/10 shadow-xl transition-all duration-300 ease-in-out origin-top ${isOpen ? 'opacity-100 scale-y-100' : 'opacity-0 scale-y-0 pointer-events-none'}`}>
         <nav className="p-4 space-y-1">
           <Link to="/app" onClick={closeMenu} className="flex items-center gap-3 p-3 rounded-xl hover:bg-gray-100 dark:hover:bg-white/5 text-gray-700 dark:text-gray-200 transition-colors">
             <FiHome size={20} /> <span className="font-medium">Home</span>

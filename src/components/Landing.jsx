@@ -16,11 +16,11 @@ const Landing = () => {
       </div>
 
       {/* Navbar */}
-      <header className="relative z-20 glass dark:glass-dark animate-fade-in-down">
+      <header className="relative z-20 bg-white/60 dark:bg-[#060810]/70 border-b border-gray-200/30 dark:border-white/10 animate-fade-in-down" style={{ backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)' }}>
         <div className="max-w-6xl mx-auto flex items-center justify-between px-4 sm:px-6 py-4">
           <Link to="/" className="flex items-center gap-3 group">
-            <img src={logo} alt="InsteaG Logo" className="h-10 w-auto rounded-lg dark:mix-blend-screen transition-transform duration-300 group-hover:scale-105" />
-            <span className="text-2xl font-bold text-gray-800 dark:text-white font-[Outfit] tracking-tight">InsteaG</span>
+            <img src={logo} alt="InsteaG Logo" className="h-8 w-auto rounded-lg dark:mix-blend-screen transition-transform duration-300 group-hover:scale-105" />
+            <span className="text-xl font-bold text-gray-800 dark:text-white font-[Outfit] tracking-tight">InsteaG</span>
           </Link>
           <nav className="flex items-center gap-3 sm:gap-4">
             <ThemeToggle />

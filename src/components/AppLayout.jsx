@@ -19,13 +19,13 @@ const AppLayout = () => {
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-[#0a0e18] transition-colors duration-300">
       <Sidebar />
-      <div className="pt-16">
+      <div className="pt-14">
         <Outlet />
       </div>
 
       {/* Global Notification */}
       {notification && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 glass dark:glass bg-emerald-500/90 dark:bg-emerald-600/90 text-white px-6 py-3 rounded-full shadow-lg shadow-emerald-500/20 animate-fade-in-down font-medium">
+        <div className="fixed top-[4.5rem] left-1/2 -translate-x-1/2 z-50 glass dark:glass bg-emerald-500/90 dark:bg-emerald-600/90 text-white px-6 py-3 rounded-full shadow-lg shadow-emerald-500/20 animate-fade-in-down font-medium">
           {notification}
         </div>
       )}
