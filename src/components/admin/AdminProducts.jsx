@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { FaEdit, FaTrash, FaPlus, FaBox, FaGift, FaSearch, FaCloudUploadAlt, FaTimes, FaImage } from 'react-icons/fa';
+import { FaEdit, FaTrash, FaPlus, FaBox, FaGift, FaSearch, FaCloudUploadAlt, FaTimes, FaImage, FaSyncAlt } from 'react-icons/fa';
 
 const AdminProducts = () => {
   const [activeTab, setActiveTab] = useState('products');
@@ -11,6 +11,7 @@ const AdminProducts = () => {
   const [loading, setLoading] = useState(true);
   const [imagePreview, setImagePreview] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [reseeding, setReseeding] = useState(false);
   const fileInputRef = useRef(null);
 
   const fetchItems = useCallback(async () => {
@@ -142,6 +143,30 @@ const AdminProducts = () => {
     setIsModalOpen(true);
   };
 
+  const handleReseed = async () => {
+    if (!window.confirm('⚠️ This will DELETE all existing products and reset the menu to defaults. Any uploaded images will be lost. Continue?')) return;
+    const token = localStorage.getItem('token');
+    if (!token) { alert('You are not logged in'); return; }
+    setReseeding(true);
+    try {
+      const response = await fetch('/api/admin/reseed-products', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (response.ok) {
+        fetchItems();
+      } else {
+        const data = await response.json();
+        alert(data.message || 'Failed to reseed products');
+      }
+    } catch (error) {
+      console.error('Error reseeding:', error);
+      alert('Error reseeding products');
+    } finally {
+      setReseeding(false);
+    }
+  };
+
   const filteredItems = items.filter(item => {
     const searchString = (item.name || item.title || '').toLowerCase() + ' ' + (item.description || '').toLowerCase();
     return searchString.includes(searchQuery.toLowerCase());
@@ -160,12 +185,23 @@ const AdminProducts = () => {
           </h2>
           <p className="text-gray-400 text-sm">Manage your store's products and loyalty rewards.</p>
         </div>
-        <button
-          onClick={() => openModal()}
-          className="w-full sm:w-auto flex items-center justify-center px-5 py-2.5 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 hover:text-emerald-300 border border-emerald-500/30 hover:border-emerald-500/50 rounded-xl font-bold transition-all duration-300 backdrop-blur-md group shadow-lg shadow-emerald-500/10 hover:shadow-emerald-500/20"
-        >
-          <FaPlus className="mr-2 group-hover:rotate-90 transition-transform duration-300" /> Add New Item
-        </button>
+        <div className="flex gap-3 w-full sm:w-auto">
+          <button
+            onClick={handleReseed}
+            disabled={reseeding}
+            className="flex items-center justify-center px-4 py-2.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 hover:text-amber-300 border border-amber-500/25 hover:border-amber-500/40 rounded-xl font-bold transition-all duration-300 backdrop-blur-md group shadow-lg shadow-amber-500/10 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Reset menu to default products"
+          >
+            <FaSyncAlt className={`mr-2 ${reseeding ? 'animate-spin' : 'group-hover:rotate-180 transition-transform duration-500'}`} />
+            {reseeding ? 'Reseeding...' : 'Reset Menu'}
+          </button>
+          <button
+            onClick={() => openModal()}
+            className="flex-1 sm:flex-none flex items-center justify-center px-5 py-2.5 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 hover:text-emerald-300 border border-emerald-500/30 hover:border-emerald-500/50 rounded-xl font-bold transition-all duration-300 backdrop-blur-md group shadow-lg shadow-emerald-500/10 hover:shadow-emerald-500/20"
+          >
+            <FaPlus className="mr-2 group-hover:rotate-90 transition-transform duration-300" /> Add New Item
+          </button>
+        </div>
       </div>
 
       <div className={`${glassCard} rounded-2xl overflow-hidden`}>
