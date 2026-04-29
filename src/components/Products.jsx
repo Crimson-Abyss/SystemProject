@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { FiShoppingBag, FiStar, FiCoffee, FiSearch, FiDroplet } from 'react-icons/fi';
+import { FiShoppingBag, FiStar, FiCoffee, FiSearch } from 'react-icons/fi';
 import { useCart } from './CartContext.jsx';
 import { ProductGridSkeleton } from './SkeletonLoader.jsx';
 
 const Products = () => {
   const [items, setItems] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeCategory, setActiveCategory] = useState('Milktea');
+  const [activeCategory, setActiveCategory] = useState('Coffee');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSize, setSelectedSize] = useState({});
   const { addToCart } = useCart();
@@ -29,8 +29,7 @@ const Products = () => {
     fetchProducts();
   }, []);
 
-  const categories = ['Milktea', 'Coffee', 'Add-ons'];
-  const categoryIcons = { Milktea: '🧋', Coffee: '☕', 'Add-ons': '✨' };
+
 
   const filteredItems = useMemo(() => {
     let filtered = items.filter(p => p.category === activeCategory);
@@ -95,23 +94,7 @@ const Products = () => {
         </div>
       </div>
 
-      {/* Category Tabs */}
-      <div className="flex items-center gap-2 mb-8 overflow-x-auto pb-2">
-        {categories.map(cat => (
-          <button
-            key={cat}
-            onClick={() => { setActiveCategory(cat); setSearchQuery(''); }}
-            className={`px-5 py-2.5 text-sm rounded-xl whitespace-nowrap transition-all duration-300 font-semibold flex items-center gap-2 ${
-              activeCategory === cat
-                ? 'bg-linear-to-r from-emerald-500 to-teal-500 text-white shadow-lg shadow-emerald-500/25 scale-105'
-                : 'bg-white dark:bg-white/5 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 border border-gray-200 dark:border-white/10'
-            }`}
-          >
-            <span className="text-lg">{categoryIcons[cat]}</span>
-            {cat}
-          </button>
-        ))}
-      </div>
+
 
       {/* Products Grid */}
       {isLoading ? (
@@ -145,7 +128,7 @@ const Products = () => {
                         <img src={p.image} alt={p.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" loading="lazy" />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center">
-                          {activeCategory === 'Coffee' ? <FiCoffee className="w-10 h-10 text-gray-300 dark:text-gray-700" /> : <FiDroplet className="w-10 h-10 text-gray-300 dark:text-gray-700" />}
+                          <FiCoffee className="w-10 h-10 text-gray-300 dark:text-gray-700" />
                         </div>
                       )}
                     </div>
