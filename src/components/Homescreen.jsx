@@ -7,19 +7,28 @@ import { useUser, TIER_CONFIG } from './UserContext';
 import { DashboardSkeleton } from './SkeletonLoader.jsx';
 
 // Sub-component for Offer Cards
-const OfferCard = ({ title, description, index }) => (
-  <div className={`relative overflow-hidden rounded-xl p-6 h-full flex flex-col justify-between transition-all duration-300 hover-lift card-shine group animate-fade-in-up ${
-    index === 0 ? 'bg-linear-to-br from-emerald-600 to-teal-600 dark:from-emerald-600 dark:to-teal-700' :
-    index === 1 ? 'bg-linear-to-br from-violet-600 to-purple-600 dark:from-violet-600 dark:to-purple-700' :
-    'bg-linear-to-br from-amber-500 to-orange-500 dark:from-amber-600 dark:to-orange-600'
-  }`} style={{ animationDelay: `${(index + 1) * 150}ms` }}>
-    <div className="relative z-10">
-      <h3 className="font-bold text-xl text-white">{title}</h3>
-      <p className="text-sm text-white/80 mt-1">{description}</p>
+const OfferCard = ({ title, description, index }) => {
+  const colorConfig = [
+    { border: 'border-emerald-500/30', glow: 'hover:shadow-emerald-500/10', accent: 'from-emerald-500/20 to-teal-500/10', dot: 'bg-emerald-400/20', icon: 'text-emerald-400' },
+    { border: 'border-violet-500/30', glow: 'hover:shadow-violet-500/10', accent: 'from-violet-500/20 to-purple-500/10', dot: 'bg-violet-400/20', icon: 'text-violet-400' },
+    { border: 'border-amber-500/30', glow: 'hover:shadow-amber-500/10', accent: 'from-amber-500/20 to-orange-500/10', dot: 'bg-amber-400/20', icon: 'text-amber-400' },
+  ];
+  const c = colorConfig[index] || colorConfig[0];
+
+  return (
+    <div
+      className={`relative overflow-hidden rounded-xl p-6 h-full flex flex-col justify-between transition-all duration-300 hover-lift card-shine group animate-fade-in-up backdrop-blur-xl bg-white/[0.04] dark:bg-white/[0.04] bg-linear-to-br ${c.accent} border ${c.border} shadow-lg shadow-black/10 ${c.glow} hover:shadow-xl hover:bg-white/[0.07] dark:hover:bg-white/[0.07]`}
+      style={{ animationDelay: `${(index + 1) * 150}ms` }}
+    >
+      <div className="relative z-10">
+        <h3 className="font-bold text-xl text-gray-800 dark:text-white">{title}</h3>
+        <p className="text-sm text-gray-600 dark:text-white/70 mt-1">{description}</p>
+      </div>
+      <div className={`absolute -bottom-6 -right-6 w-24 h-24 rounded-full ${c.dot} group-hover:scale-125 transition-transform duration-500 backdrop-blur-md`} />
+      <div className={`absolute top-0 right-0 w-32 h-32 rounded-full ${c.dot} blur-2xl -translate-y-1/2 translate-x-1/2 opacity-50`} />
     </div>
-    <div className="absolute -bottom-6 -right-6 w-24 h-24 rounded-full bg-white/10 group-hover:scale-125 transition-transform duration-500" />
-  </div>
-);
+  );
+};
 
 OfferCard.propTypes = {
   title: PropTypes.string.isRequired,
