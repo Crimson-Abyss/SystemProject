@@ -636,8 +636,17 @@ app.delete('/api/rewards/:id', authenticateToken, async (req, res) => {
 app.post('/api/admin/reseed-products', authenticateToken, async (req, res) => {
   try {
     await db.query('DELETE FROM products');
-    // Trigger re-seed by restarting (or manually calling seedProducts)
-    res.json({ message: 'Products cleared. Restart server to re-seed.' });
+    // Re-seed with new menu data
+    const { Pool } = require('pg');
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    const client = await pool.connect();
+    try {
+      await db.seedProducts(client);
+    } finally {
+      client.release();
+      await pool.end();
+    }
+    res.json({ message: 'Products re-seeded successfully.' });
   } catch (err) {
     console.error("Error re-seeding:", err);
     res.status(500).json({ message: 'Error re-seeding products' });
