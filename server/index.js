@@ -27,11 +27,16 @@ function encrypt(text) {
 }
 
 function decrypt(text) {
-  if (!text || !text.includes(':')) return text;
+  if (!text) return text;
+  if (typeof text !== 'string') return text;
+  // Encrypted format is: 32-hex-char-iv:hex-ciphertext
+  const colonIdx = text.indexOf(':');
+  if (colonIdx !== 32) return text; // Not encrypted (IV must be exactly 32 hex chars / 16 bytes)
   try {
-    const parts = text.split(':');
-    const iv = Buffer.from(parts[0], 'hex');
-    const encrypted = parts[1];
+    const ivHex = text.substring(0, 32);
+    const encrypted = text.substring(33);
+    if (!/^[0-9a-f]+$/i.test(ivHex) || !/^[0-9a-f]+$/i.test(encrypted)) return text;
+    const iv = Buffer.from(ivHex, 'hex');
     const decipher = crypto.createDecipheriv('aes-256-cbc', ENCRYPTION_KEY, iv);
     let decrypted = decipher.update(encrypted, 'hex', 'utf8');
     decrypted += decipher.final('utf8');
@@ -780,16 +785,31 @@ app.get('/api/analytics/export', authenticateToken, async (req, res) => {
       ORDER BY orders."createdAt" DESC
     `);
 
-    const exportData = ordersResult.rows.map(order => ({
-      ...order,
-      userName: decrypt(order.userName),
-      items: typeof order.items === 'string' ? order.items : JSON.stringify(order.items),
-    }));
+    const exportData = ordersResult.rows.map(order => {
+      let itemsStr;
+      try {
+        itemsStr = typeof order.items === 'string' ? order.items : JSON.stringify(order.items || []);
+      } catch {
+        itemsStr = 'N/A';
+      }
+      return {
+        id: order.id,
+        userId: order.userId,
+        userName: order.userName ? decrypt(order.userName) : 'Guest',
+        items: itemsStr,
+        totalAmount: order.totalAmount,
+        pointsAwarded: order.pointsAwarded,
+        pointsUsed: order.pointsUsed,
+        status: order.status,
+        type: order.type,
+        createdAt: order.createdAt,
+      };
+    });
 
     res.json(exportData);
   } catch (err) {
     console.error("Analytics export error:", err);
-    res.status(500).json({ message: 'Error exporting analytics' });
+    res.status(500).json({ message: 'Error exporting analytics', error: err.message });
   }
 });
 

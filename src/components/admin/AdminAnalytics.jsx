@@ -84,7 +84,8 @@ const AdminAnalytics = () => {
       });
 
       if (!response.ok) {
-        throw new Error('Failed to fetch export data');
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.message || errData.error || `Server error: ${response.status}`);
       }
 
       const data = await response.json();
@@ -147,7 +148,7 @@ const AdminAnalytics = () => {
       XLSX.writeFile(workbook, fileName);
     } catch (error) {
       console.error('Export error:', error);
-      alert('Failed to export data. Please try again.');
+      alert(`Export failed: ${error.message}`);
     } finally {
       setExporting(false);
     }
