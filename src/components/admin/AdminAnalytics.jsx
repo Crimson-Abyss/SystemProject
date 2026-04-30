@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { FaChartLine, FaUsers, FaShoppingBag, FaMoneyBillWave } from 'react-icons/fa';
+import { FaChartLine, FaUsers, FaShoppingBag, FaMoneyBillWave, FaFileExcel } from 'react-icons/fa';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+import * as XLSX from 'xlsx';
 
 const StatCard = ({ title, value, icon, colorHex }) => {
   const Icon = icon; 
@@ -37,6 +38,7 @@ const AdminAnalytics = () => {
     chartData: []
   });
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     const fetchStats = async () => {
@@ -73,6 +75,84 @@ const AdminAnalytics = () => {
     fetchStats();
   }, []);
 
+  const handleExportXLSX = async () => {
+    setExporting(true);
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch('/api/analytics/export', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to fetch export data');
+      }
+
+      const data = await response.json();
+
+      // Format data for Excel
+      const exportRows = data.map((order, index) => ({
+        '#': index + 1,
+        'Order ID': order.id,
+        'Customer': order.userName || 'Guest',
+        'Items': typeof order.items === 'string' ? order.items : JSON.stringify(order.items),
+        'Total Amount (₱)': parseFloat(order.totalAmount) || 0,
+        'Points Awarded': order.pointsAwarded || 0,
+        'Points Used': order.pointsUsed || 0,
+        'Status': order.status || 'N/A',
+        'Type': order.type || 'N/A',
+        'Date': order.createdAt ? new Date(order.createdAt).toLocaleString() : 'N/A',
+      }));
+
+      // Add summary row
+      const totalRevenue = exportRows.reduce((sum, r) => sum + r['Total Amount (₱)'], 0);
+      const totalPointsAwarded = exportRows.reduce((sum, r) => sum + r['Points Awarded'], 0);
+      const totalPointsUsed = exportRows.reduce((sum, r) => sum + r['Points Used'], 0);
+
+      exportRows.push({});
+      exportRows.push({
+        '#': '',
+        'Order ID': '',
+        'Customer': 'TOTALS',
+        'Items': `${exportRows.length - 2} orders`,
+        'Total Amount (₱)': totalRevenue,
+        'Points Awarded': totalPointsAwarded,
+        'Points Used': totalPointsUsed,
+        'Status': '',
+        'Type': '',
+        'Date': `Exported: ${new Date().toLocaleString()}`,
+      });
+
+      // Create workbook
+      const worksheet = XLSX.utils.json_to_sheet(exportRows);
+
+      // Set column widths
+      worksheet['!cols'] = [
+        { wch: 5 },   // #
+        { wch: 10 },  // Order ID
+        { wch: 20 },  // Customer
+        { wch: 40 },  // Items
+        { wch: 18 },  // Total Amount
+        { wch: 15 },  // Points Awarded
+        { wch: 13 },  // Points Used
+        { wch: 12 },  // Status
+        { wch: 10 },  // Type
+        { wch: 22 },  // Date
+      ];
+
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Sales Report');
+
+      // Download
+      const fileName = `InsteaG_Sales_Report_${new Date().toISOString().split('T')[0]}.xlsx`;
+      XLSX.writeFile(workbook, fileName);
+    } catch (error) {
+      console.error('Export error:', error);
+      alert('Failed to export data. Please try again.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="space-y-6 animate-fade-in-up">
       <div className="flex items-center justify-between mb-6">
@@ -80,6 +160,19 @@ const AdminAnalytics = () => {
             <h2 className="text-2xl font-bold text-white font-['Outfit'] mb-1">Store Performance</h2>
             <p className="text-gray-400 text-sm">Overview of your online and in-store activity.</p>
          </div>
+         <button
+           onClick={handleExportXLSX}
+           disabled={exporting || loading}
+           className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-sm transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed"
+         >
+           <FaFileExcel className="w-4 h-4" />
+           {exporting ? (
+             <span className="flex items-center gap-2">
+               <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
+               Exporting...
+             </span>
+           ) : 'Export XLSX'}
+         </button>
       </div>
       
       {/* STAT CARDS GRID */}

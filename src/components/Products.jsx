@@ -1,14 +1,137 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { FiShoppingBag, FiStar, FiCoffee, FiSearch } from 'react-icons/fi';
+import { FiShoppingBag, FiStar, FiCoffee, FiSearch, FiX } from 'react-icons/fi';
 import { useCart } from './CartContext.jsx';
 import { ProductGridSkeleton } from './SkeletonLoader.jsx';
+
+// Customization Modal Component
+const CustomizeModal = ({ product, onClose, onConfirm }) => {
+  const sizes = product.sizes && Object.keys(product.sizes).length > 0 ? product.sizes : null;
+  const [selectedSize, setSelectedSize] = useState(sizes ? Object.keys(sizes)[0] : null);
+  const [sugarLevel, setSugarLevel] = useState('100%');
+  const [instructions, setInstructions] = useState('');
+
+  const sugarOptions = ['100%', '75%', '50%', '25%', '0%'];
+
+  const currentPrice = selectedSize && sizes ? sizes[selectedSize] : product.price;
+
+  const handleConfirm = () => {
+    onConfirm({
+      ...product,
+      price: currentPrice,
+      selectedSize,
+      sugarLevel,
+      instructions: instructions.trim(),
+      cartName: selectedSize ? `${product.name} (${selectedSize})` : product.name,
+    });
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in" onClick={onClose}>
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
+      <div
+        className="relative bg-white dark:bg-[#12172b] rounded-2xl shadow-2xl border border-gray-200/50 dark:border-white/10 w-full max-w-md overflow-hidden animate-scale-in"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="relative h-32 bg-gray-100 dark:bg-white/5 overflow-hidden">
+          {product.image ? (
+            <img src={product.image} alt={product.name} className="w-full h-full object-cover opacity-80" />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center">
+              <FiCoffee className="w-12 h-12 text-gray-300 dark:text-gray-700" />
+            </div>
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
+          <div className="absolute bottom-3 left-4 right-4 flex items-end justify-between">
+            <div>
+              <h3 className="text-lg font-bold text-white">{product.name}</h3>
+              <p className="text-sm text-gray-300">{product.description}</p>
+            </div>
+            <span className="text-xl font-bold text-emerald-400">₱{currentPrice}</span>
+          </div>
+          <button onClick={onClose} className="absolute top-3 right-3 bg-black/40 hover:bg-black/60 text-white rounded-full p-1.5 transition-colors">
+            <FiX className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-5">
+          {/* Size Selection */}
+          {sizes && (
+            <div>
+              <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Size</label>
+              <div className="flex gap-2">
+                {Object.entries(sizes).map(([size, sizePrice]) => (
+                  <button
+                    key={size}
+                    onClick={() => setSelectedSize(size)}
+                    className={`flex-1 py-2.5 rounded-xl text-sm font-semibold transition-all ${
+                      selectedSize === size
+                        ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
+                        : 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 border border-gray-200 dark:border-white/10'
+                    }`}
+                  >
+                    {size} — ₱{sizePrice}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Sugar Level */}
+          <div>
+            <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Sugar Level</label>
+            <div className="flex gap-1.5">
+              {sugarOptions.map((level) => (
+                <button
+                  key={level}
+                  onClick={() => setSugarLevel(level)}
+                  className={`flex-1 py-2 rounded-xl text-xs font-semibold transition-all ${
+                    sugarLevel === level
+                      ? 'bg-amber-500 text-white shadow-md shadow-amber-500/30'
+                      : 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400 hover:bg-amber-50 dark:hover:bg-amber-500/10 border border-gray-200 dark:border-white/10'
+                  }`}
+                >
+                  {level}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Special Instructions */}
+          <div>
+            <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Special Instructions</label>
+            <textarea
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+              placeholder="e.g. Less ice, extra shot..."
+              rows={2}
+              maxLength={100}
+              className="w-full rounded-xl border-gray-200 dark:border-white/10 dark:bg-white/5 dark:text-white focus:border-emerald-500 focus:ring-emerald-500/30 transition-all placeholder:text-gray-400 dark:placeholder:text-gray-600 text-sm resize-none py-2.5"
+            />
+            <p className="text-xs text-gray-400 dark:text-gray-500 mt-1 text-right">{instructions.length}/100</p>
+          </div>
+
+          {/* Confirm Button */}
+          <button
+            onClick={handleConfirm}
+            className="w-full btn-primary py-3 text-base flex items-center justify-center gap-2 font-bold"
+          >
+            <FiShoppingBag className="w-5 h-5" />
+            Add to Cart — ₱{currentPrice}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const Products = () => {
   const [items, setItems] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [activeCategory, setActiveCategory] = useState('Coffee');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedSize, setSelectedSize] = useState({});
+  const [customizeProduct, setCustomizeProduct] = useState(null);
   const { addToCart } = useCart();
 
   useEffect(() => {
@@ -51,26 +174,13 @@ const Products = () => {
     return groups;
   }, [filteredItems]);
 
-  const handleAddToCart = (product) => {
-    const sizeKey = selectedSize[product.id];
-    let price = product.price;
-    let sizeName = null;
-
-    if (sizeKey && product.sizes) {
-      price = product.sizes[sizeKey];
-      sizeName = sizeKey;
-    }
-
-    addToCart({
-      ...product,
-      price,
-      selectedSize: sizeName,
-      cartName: sizeName ? `${product.name} (${sizeName})` : product.name,
-    });
+  const handleOpenCustomize = (product) => {
+    setCustomizeProduct(product);
   };
 
-  const handleSizeSelect = (productId, sizeKey) => {
-    setSelectedSize(prev => ({ ...prev, [productId]: sizeKey }));
+  const handleConfirmAdd = (customizedProduct) => {
+    addToCart(customizedProduct);
+    setCustomizeProduct(null);
   };
 
   return (
@@ -146,21 +256,16 @@ const Products = () => {
                       </div>
                       <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 flex-1 line-clamp-2">{p.description}</p>
 
-                      {/* Size Options */}
+                      {/* Size Tags (preview only) */}
                       {p.sizes && Object.keys(p.sizes).length > 0 && (
                         <div className="flex flex-wrap gap-1.5 mt-3">
                           {Object.entries(p.sizes).map(([size, sizePrice]) => (
-                            <button
+                            <span
                               key={size}
-                              onClick={() => handleSizeSelect(p.id, size)}
-                              className={`text-[10px] font-semibold px-2 py-1 rounded-lg transition-all ${
-                                selectedSize[p.id] === size
-                                  ? 'bg-emerald-500 text-white shadow-sm'
-                                  : 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10'
-                              }`}
+                              className="text-[10px] font-semibold px-2 py-1 rounded-lg bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400"
                             >
                               {size} ₱{sizePrice}
-                            </button>
+                            </span>
                           ))}
                         </div>
                       )}
@@ -168,10 +273,10 @@ const Products = () => {
                       {/* Price + Add */}
                       <div className="mt-3 flex items-center justify-between">
                         <span className="text-lg font-bold text-emerald-600 dark:text-emerald-400">
-                          ₱{(selectedSize[p.id] && p.sizes ? p.sizes[selectedSize[p.id]] : p.price).toFixed ? (selectedSize[p.id] && p.sizes ? p.sizes[selectedSize[p.id]] : p.price).toFixed(2) : (selectedSize[p.id] && p.sizes ? p.sizes[selectedSize[p.id]] : p.price)}
+                          ₱{p.price}
                         </span>
                         <button
-                          onClick={() => handleAddToCart(p)}
+                          onClick={() => handleOpenCustomize(p)}
                           className="btn-primary text-xs px-3 py-2 flex items-center gap-1"
                         >
                           <FiShoppingBag className="h-3.5 w-3.5" /> Add
@@ -192,6 +297,15 @@ const Products = () => {
             </div>
           )}
         </div>
+      )}
+
+      {/* Customization Modal */}
+      {customizeProduct && (
+        <CustomizeModal
+          product={customizeProduct}
+          onClose={() => setCustomizeProduct(null)}
+          onConfirm={handleConfirmAdd}
+        />
       )}
     </main>
   );

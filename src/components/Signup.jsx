@@ -26,6 +26,25 @@ const Signup = () => {
     setLoading(true);
     setError(null);
 
+    // Username validation
+    if (name.length > 20) {
+      setError('Name must be 20 characters or fewer.');
+      setLoading(false);
+      return;
+    }
+    if (!/^[a-zA-Z0-9 ]+$/.test(name)) {
+      setError('Name can only contain letters, numbers, and spaces.');
+      setLoading(false);
+      return;
+    }
+
+    // Password validation
+    if (/\s/.test(password)) {
+      setError('Password cannot contain spaces.');
+      setLoading(false);
+      return;
+    }
+
     if (password !== confirm) {
       setError('Passwords do not match');
       setLoading(false);
@@ -142,7 +161,11 @@ const Signup = () => {
           <div className="grid grid-cols-1 gap-y-4">
             <div>
               <label htmlFor="name" className="block text-sm font-medium text-gray-700 dark:text-gray-300">Full name</label>
-              <input id="name" type="text" required value={name} onChange={(e) => setName(e.target.value)} className={inputClass} placeholder="Sophia Johnson" />
+              <input id="name" type="text" required maxLength={20} value={name} onChange={(e) => {
+                const val = e.target.value;
+                if (/^[a-zA-Z0-9 ]*$/.test(val)) setName(val);
+              }} className={inputClass} placeholder="Sophia Johnson" />
+              <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">{name.length}/20 — Letters, numbers, and spaces only</p>
             </div>
 
             <div>
@@ -169,15 +192,16 @@ const Signup = () => {
 
             <div className="relative">
               <label htmlFor="password" className="block text-sm font-medium text-gray-700 dark:text-gray-300">Password</label>
-              <input id="password" type={showPassword ? 'text' : 'password'} required value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} placeholder="••••••••" />
+              <input id="password" type={showPassword ? 'text' : 'password'} required value={password} onKeyDown={(e) => { if (e.key === ' ') e.preventDefault(); }} onChange={(e) => setPassword(e.target.value.replace(/\s/g, ''))} className={inputClass} placeholder="••••••••" />
               <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute inset-y-0 right-0 top-6 pr-3 flex items-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors">
                 {showPassword ? <FiEyeOff /> : <FiEye />}
               </button>
+              <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">No spaces allowed</p>
             </div>
 
             <div className="relative">
               <label htmlFor="confirm" className="block text-sm font-medium text-gray-700 dark:text-gray-300">Confirm password</label>
-              <input id="confirm" type={showPassword ? 'text' : 'password'} required value={confirm} onChange={(e) => setConfirm(e.target.value)} className={inputClass} placeholder="••••••••" />
+              <input id="confirm" type={showPassword ? 'text' : 'password'} required value={confirm} onKeyDown={(e) => { if (e.key === ' ') e.preventDefault(); }} onChange={(e) => setConfirm(e.target.value.replace(/\s/g, ''))} className={inputClass} placeholder="••••••••" />
             </div>
           </div>
           

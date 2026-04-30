@@ -13,6 +13,44 @@ const JWT_SECRET = 'your-secret-key-change-this-in-production';
 const GOOGLE_CLIENT_ID = '416200821719-omkfgogo5l80p3e0uv38gq5s1e4ntrba.apps.googleusercontent.com';
 const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 
+// --- AES-256-CBC Encryption for PII (name & email) ---
+const ENCRYPTION_KEY = crypto.createHash('sha256').update('insteag-pii-secret-key-2026').digest(); // 32 bytes
+const IV_LENGTH = 16;
+
+function encrypt(text) {
+  if (!text) return text;
+  const iv = crypto.randomBytes(IV_LENGTH);
+  const cipher = crypto.createCipheriv('aes-256-cbc', ENCRYPTION_KEY, iv);
+  let encrypted = cipher.update(text, 'utf8', 'hex');
+  encrypted += cipher.final('hex');
+  return iv.toString('hex') + ':' + encrypted;
+}
+
+function decrypt(text) {
+  if (!text || !text.includes(':')) return text;
+  try {
+    const parts = text.split(':');
+    const iv = Buffer.from(parts[0], 'hex');
+    const encrypted = parts[1];
+    const decipher = crypto.createDecipheriv('aes-256-cbc', ENCRYPTION_KEY, iv);
+    let decrypted = decipher.update(encrypted, 'hex', 'utf8');
+    decrypted += decipher.final('utf8');
+    return decrypted;
+  } catch {
+    return text; // Return as-is if not encrypted (legacy data)
+  }
+}
+
+// Helper to decrypt user record fields
+function decryptUser(user) {
+  if (!user) return user;
+  return {
+    ...user,
+    fullName: decrypt(user.fullName),
+    email: decrypt(user.email),
+  };
+}
+
 // --- Middleware ---
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
@@ -42,13 +80,37 @@ app.post('/api/signup', async (req, res) => {
     return res.status(400).json({ message: 'Name, email, and password are required.' });
   }
 
+  // Validate username: max 20 chars, alphanumeric + spaces only
+  if (name.length > 20) {
+    return res.status(400).json({ message: 'Name must be 20 characters or fewer.' });
+  }
+  if (!/^[a-zA-Z0-9 ]+$/.test(name)) {
+    return res.status(400).json({ message: 'Name can only contain letters, numbers, and spaces.' });
+  }
+
+  // Validate password: no spaces
+  if (/\s/.test(password)) {
+    return res.status(400).json({ message: 'Password cannot contain spaces.' });
+  }
+
   try {
+    // Check if email already exists (search all rows, decrypt to compare)
+    const allUsers = await db.query('SELECT email FROM users');
+    const emailExists = allUsers.rows.some(u => decrypt(u.email) === email);
+    if (emailExists) {
+      return res.status(409).json({ message: 'An account with this email already exists.' });
+    }
+
     const hashedPassword = await bcrypt.hash(password, 10);
     const createdAt = new Date().toISOString();
     const uid = crypto.randomUUID();
 
+    // Encrypt PII fields
+    const encryptedName = encrypt(name);
+    const encryptedEmail = encrypt(email);
+
     const sql = `INSERT INTO users (uid, "fullName", email, phone, dob, gender, password, "createdAt") VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`;
-    const params = [uid, name, email, phone, dob, gender, hashedPassword, createdAt];
+    const params = [uid, encryptedName, encryptedEmail, phone, dob, gender, hashedPassword, createdAt];
 
     const result = await db.query(sql, params);
     const newUserId = result.rows[0].id;
@@ -74,9 +136,6 @@ app.post('/api/signup', async (req, res) => {
       token
     });
   } catch (err) {
-    if (err.code === '23505') {
-      return res.status(409).json({ message: 'An account with this email already exists.' });
-    }
     console.error('Database error on signup:', err.message);
     return res.status(500).json({ message: 'Error creating account.' });
   }
@@ -90,22 +149,25 @@ app.post('/api/login', async (req, res) => {
     return res.status(400).json({ message: 'Email and password are required.' });
   }
 
-  const sql = 'SELECT * FROM users WHERE email = $1';
   try {
-    const result = await db.query(sql, [email]);
-    const user = result.rows[0];
+    // Since email is encrypted, we need to find the user by decrypting all emails
+    const allUsers = await db.query('SELECT * FROM users');
+    const user = allUsers.rows.find(u => decrypt(u.email) === email);
 
     if (!user || !(await bcrypt.compare(password, user.password))) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
 
-    const jwtPayload = { id: user.id, email: user.email, name: user.fullName };
+    // Decrypt user for response
+    const decryptedUser = decryptUser(user);
+
+    const jwtPayload = { id: user.id, email: decryptedUser.email, name: decryptedUser.fullName };
     const token = jwt.sign(jwtPayload, JWT_SECRET, { expiresIn: '1h' });
 
     // Compute tier info
     const tierInfo = db.calculateTier(Number(user.totalSpent || 0));
 
-    const { password: _, ...userProfile } = user;
+    const { password: _, ...userProfile } = decryptedUser;
     return res.json({
       message: 'Login successful',
       user: { ...userProfile, totalSpent: Number(userProfile.totalSpent || 0), membershipTier: tierInfo.tier, tierInfo },
@@ -132,9 +194,9 @@ app.post('/api/auth/google', async (req, res) => {
     const payload = ticket.getPayload();
     const { email, name, picture } = payload;
 
-    // Check if user exists
-    const userResult = await db.query('SELECT * FROM users WHERE email = $1', [email]);
-    let user = userResult.rows[0];
+    // Check if user exists (decrypt emails to compare)
+    const allUsers = await db.query('SELECT * FROM users');
+    let user = allUsers.rows.find(u => decrypt(u.email) === email);
 
     if (!user) {
       // Create new user with random password
@@ -143,8 +205,12 @@ app.post('/api/auth/google', async (req, res) => {
       const createdAt = new Date().toISOString();
       const uid = crypto.randomUUID();
 
+      // Encrypt PII
+      const encryptedName = encrypt(name);
+      const encryptedEmail = encrypt(email);
+
       const insertSql = `INSERT INTO users (uid, "fullName", email, password, "avatarUrl", "createdAt") VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`;
-      const insertParams = [uid, name, email, hashedPassword, picture, createdAt];
+      const insertParams = [uid, encryptedName, encryptedEmail, hashedPassword, picture, createdAt];
       
       const newResult = await db.query(insertSql, insertParams);
       user = newResult.rows[0];
@@ -154,11 +220,14 @@ app.post('/api/auth/google', async (req, res) => {
       user.avatarUrl = picture;
     }
 
-    const jwtPayload = { id: user.id, email: user.email, name: user.fullName };
+    // Decrypt for response
+    const decryptedUser = decryptUser(user);
+
+    const jwtPayload = { id: user.id, email: decryptedUser.email, name: decryptedUser.fullName };
     const token = jwt.sign(jwtPayload, JWT_SECRET, { expiresIn: '1h' });
     const tierInfo = db.calculateTier(Number(user.totalSpent || 0));
 
-    const { password: _, ...userProfile } = user;
+    const { password: _, ...userProfile } = decryptedUser;
     return res.json({
       message: 'Google login successful',
       user: { ...userProfile, totalSpent: Number(userProfile.totalSpent || 0), membershipTier: tierInfo.tier, tierInfo },
@@ -180,8 +249,9 @@ app.post('/api/forgot-password', async (req, res) => {
   }
 
   try {
-    const userResult = await db.query('SELECT * FROM users WHERE email = $1', [email]);
-    const user = userResult.rows[0];
+    // Find user by decrypting emails
+    const allUsers = await db.query('SELECT * FROM users');
+    const user = allUsers.rows.find(u => decrypt(u.email) === email);
 
     // To prevent email enumeration, always return success even if user not found
     if (!user) {
@@ -277,8 +347,11 @@ app.get('/api/me', authenticateToken, async (req, res) => {
       return res.status(404).json({ message: 'User not found.' });
     }
 
+    // Decrypt PII for response
+    const decryptedUser = decryptUser(user);
+
     const tierInfo = db.calculateTier(Number(user.totalSpent || 0));
-    const { password: _, ...userProfile } = user;
+    const { password: _, ...userProfile } = decryptedUser;
     res.json({
       ...userProfile,
       totalSpent: Number(userProfile.totalSpent || 0),
@@ -420,6 +493,7 @@ app.get('/api/orders', authenticateToken, async (req, res) => {
     const result = await db.query(sql);
     const orders = result.rows.map(order => ({
       ...order,
+      userName: decrypt(order.userName),
       items: typeof order.items === 'string' ? JSON.parse(order.items) : order.items
     }));
     res.json(orders);
@@ -496,7 +570,7 @@ app.post('/api/claim-points', authenticateToken, async (req, res) => {
     const order = orderResult.rows[0];
 
     if (!order) return res.status(404).json({ message: 'Invalid code' });
-    if (order.isRedeemed) return res.status(400).json({ message: 'Code already redeemed' });
+    if (order.isRedeemed) return res.status(400).json({ message: 'Points Already Redeemed', alreadyRedeemed: true });
 
     // Mark as redeemed
     await db.query('UPDATE orders SET "isRedeemed" = true WHERE id = $1', [order.id]);
@@ -659,6 +733,8 @@ app.get('/api/users', authenticateToken, async (req, res) => {
     const result = await db.query('SELECT id, "fullName", email, role, points, "totalSpent", "membershipTier", "createdAt" FROM users');
     const users = result.rows.map(u => ({
       ...u,
+      fullName: decrypt(u.fullName),
+      email: decrypt(u.email),
       totalSpent: Number(u.totalSpent || 0),
       membershipTier: db.calculateTier(Number(u.totalSpent || 0)).tier,
     }));
@@ -689,6 +765,31 @@ app.get('/api/analytics', authenticateToken, async (req, res) => {
   } catch (err) {
     console.error("Analytics error:", err);
     res.status(500).json({ message: 'Error fetching analytics' });
+  }
+});
+
+// Analytics Export (for XLSX)
+app.get('/api/analytics/export', authenticateToken, async (req, res) => {
+  try {
+    const ordersResult = await db.query(`
+      SELECT orders.id, orders."userId", users."fullName" as "userName", 
+             orders.items, orders."totalAmount", orders."pointsAwarded", 
+             orders."pointsUsed", orders.status, orders.type, orders."createdAt"
+      FROM orders 
+      LEFT JOIN users ON orders."userId" = users.id 
+      ORDER BY orders."createdAt" DESC
+    `);
+
+    const exportData = ordersResult.rows.map(order => ({
+      ...order,
+      userName: decrypt(order.userName),
+      items: typeof order.items === 'string' ? order.items : JSON.stringify(order.items),
+    }));
+
+    res.json(exportData);
+  } catch (err) {
+    console.error("Analytics export error:", err);
+    res.status(500).json({ message: 'Error exporting analytics' });
   }
 });
 

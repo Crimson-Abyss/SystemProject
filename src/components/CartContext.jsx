@@ -11,8 +11,11 @@ export const CartProvider = ({ children }) => {
   const [notification, setNotification] = useState('');
 
   const addToCart = (product) => {
-    // Use cartId if provided (includes size info), otherwise fall back to id
-    const cartKey = product.cartId || `${product.id}${product.selectedSize ? `-${product.selectedSize}` : ''}`;
+    // Build a unique key including size, sugar level, and instructions
+    const sizePart = product.selectedSize ? `-${product.selectedSize}` : '';
+    const sugarPart = product.sugarLevel ? `-${product.sugarLevel}` : '';
+    const instrPart = product.instructions ? `-${product.instructions.substring(0, 20)}` : '';
+    const cartKey = product.cartId || `${product.id}${sizePart}${sugarPart}${instrPart}`;
 
     setCartItems(prevItems => {
       const existingItem = prevItems.find(item => (item.cartId || item.id) === cartKey);

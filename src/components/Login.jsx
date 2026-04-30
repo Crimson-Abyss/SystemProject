@@ -147,7 +147,7 @@ const Login = () => {
               <div className="relative group">
                 <label htmlFor="password" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Password</label>
                 <FiLock className="pointer-events-none absolute left-3.5 top-[2.4rem] h-5 w-5 text-gray-400 dark:text-gray-500 group-focus-within:text-emerald-500 transition-colors" />
-                <input id="password" type={showPassword ? 'text' : 'password'} required value={password} onChange={(e) => setPassword(e.target.value)} className="w-full pl-11 pr-12 py-2.5 rounded-xl border-gray-200 dark:border-white/10 dark:bg-white/5 dark:text-white focus:border-emerald-500 focus:ring-emerald-500/30 transition-all placeholder:text-gray-400 dark:placeholder:text-gray-600" placeholder="••••••••" />
+                <input id="password" type={showPassword ? 'text' : 'password'} required value={password} onKeyDown={(e) => { if (e.key === ' ') e.preventDefault(); }} onChange={(e) => setPassword(e.target.value.replace(/\s/g, ''))} className="w-full pl-11 pr-12 py-2.5 rounded-xl border-gray-200 dark:border-white/10 dark:bg-white/5 dark:text-white focus:border-emerald-500 focus:ring-emerald-500/30 transition-all placeholder:text-gray-400 dark:placeholder:text-gray-600" placeholder="••••••••" />
                 <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute top-[2.1rem] right-0 pr-3.5 flex items-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 h-10 transition-colors">
                   {showPassword ? <FiEyeOff /> : <FiEye />}
                 </button>

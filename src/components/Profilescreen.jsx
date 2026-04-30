@@ -39,6 +39,23 @@ HistoryRow.propTypes = {
   points: PropTypes.string.isRequired,
 };
 
+// Masking utilities for PII display
+const maskName = (name) => {
+  if (!name) return '';
+  const parts = name.split(' ');
+  return parts.map(part => {
+    if (part.length <= 2) return part[0] + '*';
+    return part[0] + '*'.repeat(part.length - 2) + part[part.length - 1];
+  }).join(' ');
+};
+
+const maskEmail = (email) => {
+  if (!email || !email.includes('@')) return email;
+  const [local, domain] = email.split('@');
+  if (local.length <= 2) return local[0] + '***@' + domain;
+  return local[0] + '*'.repeat(local.length - 2) + local[local.length - 1] + '@' + domain;
+};
+
 const ProfileScreen = () => {
   const { user, setUser } = useUser();
   const fileInputRef = useRef(null);
@@ -221,8 +238,8 @@ const ProfileScreen = () => {
             <div className="md:col-span-2">
               <FormInput label="User ID" id="uid" value={uid} disabled={true} className="font-mono text-sm" />
             </div>
-            <FormInput label="Name" id="name" value={fullName} disabled={!isEditing} />
-            <FormInput label="Email" id="email" type="email" value={email} disabled={!isEditing} />
+            <FormInput label="Name" id="name" value={isEditing ? fullName : maskName(fullName)} disabled={!isEditing} />
+            <FormInput label="Email" id="email" type="email" value={isEditing ? email : maskEmail(email)} disabled={!isEditing} />
             <FormInput label="Date of Birth" id="dob" type="text" value={dob} disabled={!isEditing} />
             <FormInput label="Gender" id="gender" type="text" value={gender} disabled={!isEditing} />
           </div>

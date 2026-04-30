@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Scanner } from '@yudiel/react-qr-scanner';
 import { useNavigate } from 'react-router-dom';
-import { FiCamera, FiZap, FiCopy, FiExternalLink, FiX } from 'react-icons/fi';
+import { FiCamera, FiZap, FiCopy, FiExternalLink, FiX, FiAlertTriangle } from 'react-icons/fi';
 
 const QRScreen = () => {
   const navigate = useNavigate();
@@ -10,9 +10,11 @@ const QRScreen = () => {
   const [permission, setPermission] = useState('prompt');
   const [facingMode, setFacingMode] = useState('environment');
   const [torch, setTorch] = useState(false);
+  const [redeemedPopup, setRedeemedPopup] = useState(false);
+  const [processing, setProcessing] = useState(false);
 
-  const onScan = useCallback((results) => {
-    if (!results || results.length === 0) return;
+  const onScan = useCallback(async (results) => {
+    if (!results || results.length === 0 || processing) return;
     
     const text = results[0].rawValue;
     setResult(text);
@@ -20,11 +22,46 @@ const QRScreen = () => {
     if (text && text.includes('/app/claim/')) {
       const parts = text.split('/app/claim/');
       if (parts.length > 1) {
-        const path = parts[1];
-        navigate(`/app/claim/${path}`);
+        const code = parts[1];
+        setProcessing(true);
+        
+        try {
+          const token = localStorage.getItem('token');
+          if (!token) {
+            navigate('/login');
+            return;
+          }
+
+          // Pre-check the claim before navigating
+          const response = await fetch('/api/claim-points', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ redemptionCode: code })
+          });
+
+          const data = await response.json();
+
+          if (data.alreadyRedeemed) {
+            // Show "Points Already Redeemed" popup right here
+            setRedeemedPopup(true);
+            setProcessing(false);
+          } else if (response.ok) {
+            // Successfully claimed — navigate to the claim page for success display
+            navigate(`/app/claim/${code}`);
+          } else {
+            // Other error — navigate to claim page to show error
+            navigate(`/app/claim/${code}`);
+          }
+        } catch {
+          // Network error — navigate anyway
+          navigate(`/app/claim/${code}`);
+        }
       }
     }
-  }, [navigate]);
+  }, [navigate, processing]);
 
   const onError = useCallback((err) => {
     if (err?.name === 'NotFoundException') return;
@@ -103,8 +140,31 @@ const QRScreen = () => {
         </div>
       </div>
 
+      {/* Points Already Redeemed Popup */}
+      {redeemedPopup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in" onClick={() => { setRedeemedPopup(false); setProcessing(false); setResult(null); }}>
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
+          <div
+            className="relative bg-white dark:bg-[#12172b] rounded-2xl shadow-2xl border border-gray-200/50 dark:border-white/10 w-full max-w-sm p-6 text-center animate-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-20 h-20 mx-auto rounded-full bg-amber-100 dark:bg-amber-500/10 flex items-center justify-center mb-4">
+              <FiAlertTriangle className="w-10 h-10 text-amber-500" />
+            </div>
+            <h3 className="text-xl font-bold text-gray-800 dark:text-white mb-2">Points Already Redeemed</h3>
+            <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">This QR code has already been scanned and the points have been claimed.</p>
+            <button
+              onClick={() => { setRedeemedPopup(false); setProcessing(false); setResult(null); }}
+              className="w-full py-3 bg-amber-500 text-white rounded-xl font-bold hover:bg-amber-600 transition-colors"
+            >
+              OK, Got it
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Result */}
-      {result && (
+      {result && !redeemedPopup && (
         <div className="w-full max-w-sm glass dark:glass bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 text-emerald-800 dark:text-emerald-300 rounded-xl p-4 break-all animate-scale-in">
           <div className="font-semibold flex items-center gap-2">✅ Scanned:</div>
           <div className="text-sm mt-1.5 bg-white/50 dark:bg-black/20 rounded-lg p-2 font-mono">{result}</div>

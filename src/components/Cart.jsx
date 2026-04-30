@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FiPlus, FiMinus, FiTrash2, FiCreditCard, FiCoffee, FiArrowLeft, FiShoppingBag, FiZap } from 'react-icons/fi';
+import { FiPlus, FiMinus, FiTrash2, FiCreditCard, FiCoffee, FiArrowLeft, FiShoppingBag, FiZap, FiX, FiCheckCircle } from 'react-icons/fi';
 import { useCart } from './CartContext.jsx';
 import { useUser, TIER_CONFIG } from './UserContext';
 import { Link, useNavigate } from 'react-router-dom';
@@ -22,8 +22,16 @@ const CartItem = ({ item }) => {
           <h3 className="font-semibold text-gray-800 dark:text-white text-sm sm:text-base">
             {item.cartName || item.name}
           </h3>
-          {item.selectedSize && (
-            <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">{item.selectedSize}</span>
+          <div className="flex flex-wrap items-center gap-2 mt-0.5">
+            {item.selectedSize && (
+              <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">{item.selectedSize}</span>
+            )}
+            {item.sugarLevel && (
+              <span className="text-[10px] bg-amber-100 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 px-1.5 py-0.5 rounded-md font-semibold">Sugar: {item.sugarLevel}</span>
+            )}
+          </div>
+          {item.instructions && (
+            <p className="text-[11px] text-gray-400 dark:text-gray-500 italic mt-0.5 line-clamp-1">"{item.instructions}"</p>
           )}
           <p className="text-sm text-gray-500 dark:text-gray-400">₱{price.toFixed(2)}</p>
         </div>
@@ -49,12 +57,74 @@ const CartItem = ({ item }) => {
   );
 };
 
+// Confirmation Modal
+const ConfirmModal = ({ title, message, onConfirm, onCancel, confirmText = 'Confirm', cancelText = 'Cancel', isLoading = false }) => (
+  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in" onClick={onCancel}>
+    <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
+    <div
+      className="relative bg-white dark:bg-[#12172b] rounded-2xl shadow-2xl border border-gray-200/50 dark:border-white/10 w-full max-w-sm p-6 animate-scale-in"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <h3 className="text-lg font-bold text-gray-800 dark:text-white mb-2">{title}</h3>
+      <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">{message}</p>
+      <div className="flex gap-3">
+        <button
+          onClick={onCancel}
+          disabled={isLoading}
+          className="flex-1 py-2.5 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-white/5 hover:bg-gray-200 dark:hover:bg-white/10 transition-colors disabled:opacity-50"
+        >
+          {cancelText}
+        </button>
+        <button
+          onClick={onConfirm}
+          disabled={isLoading}
+          className="flex-1 btn-primary py-2.5 text-sm flex items-center justify-center gap-2 disabled:opacity-50 disabled:animate-none"
+        >
+          {isLoading ? (
+            <span className="flex items-center gap-2">
+              <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
+              Processing...
+            </span>
+          ) : confirmText}
+        </button>
+      </div>
+    </div>
+  </div>
+);
+
+// Success Modal
+const SuccessModal = ({ message, details, onClose }) => (
+  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in" onClick={onClose}>
+    <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
+    <div
+      className="relative bg-white dark:bg-[#12172b] rounded-2xl shadow-2xl border border-gray-200/50 dark:border-white/10 w-full max-w-sm p-6 text-center animate-scale-in"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="w-16 h-16 mx-auto rounded-full bg-emerald-100 dark:bg-emerald-500/10 flex items-center justify-center mb-4">
+        <FiCheckCircle className="w-8 h-8 text-emerald-500" />
+      </div>
+      <h3 className="text-lg font-bold text-gray-800 dark:text-white mb-2">Order Placed!</h3>
+      <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">{message}</p>
+      {details && <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">{details}</p>}
+      <button
+        onClick={onClose}
+        className="mt-6 w-full btn-primary py-2.5 text-sm font-bold"
+      >
+        Continue Shopping
+      </button>
+    </div>
+  </div>
+);
+
 const Cart = () => {
   const { cartItems, clearCart } = useCart();
   const { user, refreshUser } = useUser();
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [usePoints, setUsePoints] = useState(false);
   const [pointsToUse, setPointsToUse] = useState(0);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [showSuccess, setShowSuccess] = useState(false);
+  const [successData, setSuccessData] = useState(null);
   const navigate = useNavigate();
 
   const subtotal = cartItems.reduce((sum, item) => {
@@ -78,8 +148,18 @@ const Cart = () => {
     setUsePoints(!usePoints);
   };
 
+  const handleCheckoutClick = () => {
+    const token = localStorage.getItem('token');
+    if (!token) {
+      navigate('/login');
+      return;
+    }
+    setShowConfirm(true);
+  };
+
   const handleCheckout = async () => {
     setIsCheckingOut(true);
+    setShowConfirm(false);
     try {
       const token = localStorage.getItem('token');
       if (!token) {
@@ -107,8 +187,11 @@ const Cart = () => {
         setUsePoints(false);
         setPointsToUse(0);
         await refreshUser();
-        alert(`Order placed! ${pointsDiscount > 0 ? `${pointsDiscount} points used. ` : ''}You'll earn ${data.pointsAwarded} points once confirmed.`);
-        navigate('/app');
+        setSuccessData({
+          message: `Your order has been placed successfully.`,
+          details: `${pointsDiscount > 0 ? `${pointsDiscount} points used. ` : ''}You'll earn ${data.pointsAwarded} points once confirmed.`
+        });
+        setShowSuccess(true);
       } else {
         const errorData = await response.json().catch(() => ({}));
         alert(errorData.message || 'Failed to place order.');
@@ -119,6 +202,12 @@ const Cart = () => {
     } finally {
       setIsCheckingOut(false);
     }
+  };
+
+  const handleSuccessClose = () => {
+    setShowSuccess(false);
+    setSuccessData(null);
+    navigate('/app');
   };
 
   const tierConfig = TIER_CONFIG[user.membershipTier || 'Regular'] || TIER_CONFIG.Regular;
@@ -226,7 +315,7 @@ const Cart = () => {
                 </div>
 
                 <button
-                  onClick={handleCheckout}
+                  onClick={handleCheckoutClick}
                   disabled={isCheckingOut}
                   className="mt-6 w-full btn-primary py-3 text-base flex items-center justify-center gap-2 animate-pulse-glow disabled:opacity-50 disabled:animate-none"
                 >
@@ -243,6 +332,28 @@ const Cart = () => {
           )}
         </div>
       </div>
+
+      {/* Checkout Confirmation Modal */}
+      {showConfirm && (
+        <ConfirmModal
+          title="Confirm Your Order"
+          message={`You are about to place an order for ₱${total.toFixed(2)}${pointsDiscount > 0 ? ` (using ${pointsDiscount} points)` : ''}. Are you sure?`}
+          confirmText="Place Order"
+          cancelText="Go Back"
+          isLoading={isCheckingOut}
+          onConfirm={handleCheckout}
+          onCancel={() => setShowConfirm(false)}
+        />
+      )}
+
+      {/* Success Modal */}
+      {showSuccess && successData && (
+        <SuccessModal
+          message={successData.message}
+          details={successData.details}
+          onClose={handleSuccessClose}
+        />
+      )}
     </main>
   );
 };
