@@ -90,12 +90,22 @@ const AdminAnalytics = () => {
 
       const data = await response.json();
 
-      // Format data for Excel
+      // Format data for Excel — summarize items to avoid exceeding Excel's 32767 char cell limit
+      const summarizeItems = (items) => {
+        try {
+          const parsed = typeof items === 'string' ? JSON.parse(items) : items;
+          if (!Array.isArray(parsed)) return String(items).substring(0, 200);
+          return parsed.map(i => `${i.cartName || i.name || 'Item'} x${i.quantity || 1}`).join(', ');
+        } catch {
+          return String(items || 'N/A').substring(0, 200);
+        }
+      };
+
       const exportRows = data.map((order, index) => ({
         '#': index + 1,
         'Order ID': order.id,
         'Customer': order.userName || 'Guest',
-        'Items': typeof order.items === 'string' ? order.items : JSON.stringify(order.items),
+        'Items': summarizeItems(order.items),
         'Total Amount (₱)': parseFloat(order.totalAmount) || 0,
         'Points Awarded': order.pointsAwarded || 0,
         'Points Used': order.pointsUsed || 0,
