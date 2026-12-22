@@ -100,8 +100,8 @@ app.post('/api/signup', async (req, res) => {
 
   try {
     // Check if email already exists (search all rows, decrypt to compare)
-    const allUsers = await db.query('SELECT email FROM users');
-    const emailExists = allUsers.rows.some(u => decrypt(u.email) === email);
+    const allUsers = await db.all('SELECT email FROM users');
+    const emailExists = allUsers.some(u => decrypt(u.email) === email);
     if (emailExists) {
       return res.status(409).json({ message: 'An account with this email already exists.' });
     }
@@ -114,11 +114,11 @@ app.post('/api/signup', async (req, res) => {
     const encryptedName = encrypt(name);
     const encryptedEmail = encrypt(email);
 
-    const sql = `INSERT INTO users (uid, "fullName", email, phone, dob, gender, password, "createdAt") VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`;
+    const sql = 'INSERT INTO users (uid, fullName, email, phone, dob, gender, password, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)';
     const params = [uid, encryptedName, encryptedEmail, phone, dob, gender, hashedPassword, createdAt];
 
-    const result = await db.query(sql, params);
-    const newUserId = result.rows[0].id;
+    const result = await db.run(sql, params);
+    const newUserId = result.lastID;
 
     const jwtPayload = { id: newUserId, email, name };
     const token = jwt.sign(jwtPayload, JWT_SECRET, { expiresIn: '1h' });
@@ -142,6 +142,9 @@ app.post('/api/signup', async (req, res) => {
     });
   } catch (err) {
     console.error('Database error on signup:', err.message);
+    if (err.code === 'SQLITE_CONSTRAINT') {
+      return res.status(409).json({ message: 'An account with this email already exists.' });
+    }
     return res.status(500).json({ message: 'Error creating account.' });
   }
 });
@@ -156,8 +159,8 @@ app.post('/api/login', async (req, res) => {
 
   try {
     // Since email is encrypted, we need to find the user by decrypting all emails
-    const allUsers = await db.query('SELECT * FROM users');
-    const user = allUsers.rows.find(u => decrypt(u.email) === email);
+    const allUsers = await db.all('SELECT * FROM users');
+    const user = allUsers.find(u => decrypt(u.email) === email);
 
     if (!user || !(await bcrypt.compare(password, user.password))) {
       return res.status(401).json({ message: 'Invalid credentials' });
@@ -200,8 +203,8 @@ app.post('/api/auth/google', async (req, res) => {
     const { email, name, picture } = payload;
 
     // Check if user exists (decrypt emails to compare)
-    const allUsers = await db.query('SELECT * FROM users');
-    let user = allUsers.rows.find(u => decrypt(u.email) === email);
+    const allUsers = await db.all('SELECT * FROM users');
+    let user = allUsers.find(u => decrypt(u.email) === email);
 
     if (!user) {
       // Create new user with random password
@@ -214,14 +217,14 @@ app.post('/api/auth/google', async (req, res) => {
       const encryptedName = encrypt(name);
       const encryptedEmail = encrypt(email);
 
-      const insertSql = `INSERT INTO users (uid, "fullName", email, password, "avatarUrl", "createdAt") VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`;
+      const insertSql = 'INSERT INTO users (uid, fullName, email, password, avatarUrl, createdAt) VALUES (?, ?, ?, ?, ?, ?)';
       const insertParams = [uid, encryptedName, encryptedEmail, hashedPassword, picture, createdAt];
-      
-      const newResult = await db.query(insertSql, insertParams);
-      user = newResult.rows[0];
+
+      const insertResult = await db.run(insertSql, insertParams);
+      user = await db.get('SELECT * FROM users WHERE id = ?', [insertResult.lastID]);
     } else if (!user.avatarUrl && picture) {
       // Update avatar if we didn't have one
-      await db.query('UPDATE users SET "avatarUrl" = $1 WHERE id = $2', [picture, user.id]);
+      await db.run('UPDATE users SET avatarUrl = ? WHERE id = ?', [picture, user.id]);
       user.avatarUrl = picture;
     }
 
@@ -255,8 +258,8 @@ app.post('/api/forgot-password', async (req, res) => {
 
   try {
     // Find user by decrypting emails
-    const allUsers = await db.query('SELECT * FROM users');
-    const user = allUsers.rows.find(u => decrypt(u.email) === email);
+    const allUsers = await db.all('SELECT * FROM users');
+    const user = allUsers.find(u => decrypt(u.email) === email);
 
     // To prevent email enumeration, always return success even if user not found
     if (!user) {
@@ -264,10 +267,10 @@ app.post('/api/forgot-password', async (req, res) => {
     }
 
     const resetToken = crypto.randomBytes(32).toString('hex');
-    const resetTokenExpiry = new Date(Date.now() + 3600000); // 1 hour
+    const resetTokenExpiry = new Date(Date.now() + 3600000).toISOString(); // 1 hour
 
-    await db.query(
-      'UPDATE users SET "resetToken" = $1, "resetTokenExpiry" = $2 WHERE id = $3',
+    await db.run(
+      'UPDATE users SET resetToken = ?, resetTokenExpiry = ? WHERE id = ?',
       [resetToken, resetTokenExpiry, user.id]
     );
 
@@ -316,11 +319,10 @@ app.post('/api/reset-password', async (req, res) => {
   }
 
   try {
-    const userResult = await db.query(
-      'SELECT * FROM users WHERE "resetToken" = $1 AND "resetTokenExpiry" > NOW()',
-      [token]
+    const user = await db.get(
+      'SELECT * FROM users WHERE resetToken = ? AND resetTokenExpiry > ?',
+      [token, new Date().toISOString()]
     );
-    const user = userResult.rows[0];
 
     if (!user) {
       return res.status(400).json({ message: 'Invalid or expired reset token.' });
@@ -328,8 +330,8 @@ app.post('/api/reset-password', async (req, res) => {
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
-    await db.query(
-      'UPDATE users SET password = $1, "resetToken" = NULL, "resetTokenExpiry" = NULL WHERE id = $2',
+    await db.run(
+      'UPDATE users SET password = ?, resetToken = NULL, resetTokenExpiry = NULL WHERE id = ?',
       [hashedPassword, user.id]
     );
 
@@ -343,11 +345,10 @@ app.post('/api/reset-password', async (req, res) => {
 // Get Current User Profile Endpoint
 app.get('/api/me', authenticateToken, async (req, res) => {
   const userId = req.user.id;
-  const sql = 'SELECT * FROM users WHERE id = $1';
+  const sql = 'SELECT * FROM users WHERE id = ?';
   try {
-    const result = await db.query(sql, [userId]);
-    const user = result.rows[0];
-    
+    const user = await db.get(sql, [userId]);
+
     if (!user) {
       return res.status(404).json({ message: 'User not found.' });
     }
@@ -388,10 +389,10 @@ app.get('/api/history/:userId', authenticateToken, async (req, res) => {
 
   const limit = req.query.limit ? parseInt(req.query.limit, 10) : 100;
 
-  const sql = 'SELECT * FROM transactions WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT $2';
+  const sql = 'SELECT * FROM transactions WHERE userId = ? ORDER BY createdAt DESC LIMIT ?';
   try {
-    const result = await db.query(sql, [userId, limit]);
-    res.json(result.rows);
+    const rows = await db.all(sql, [userId, limit]);
+    res.json(rows);
   } catch (err) {
     console.error('History fetch error:', err);
     return res.status(500).json({ message: 'Error fetching history.', error: err.message });
@@ -401,10 +402,10 @@ app.get('/api/history/:userId', authenticateToken, async (req, res) => {
 // Rewards Endpoint
 app.get('/api/rewards', async (req, res) => {
   const limit = req.query.limit ? parseInt(req.query.limit, 10) : 100;
-  const sql = "SELECT * FROM rewards ORDER BY cost ASC LIMIT $1";
+  const sql = 'SELECT * FROM rewards ORDER BY cost ASC LIMIT ?';
   try {
-    const result = await db.query(sql, [limit]);
-    res.json(result.rows);
+    const rows = await db.all(sql, [limit]);
+    res.json(rows);
   } catch (err) {
     console.error('Rewards fetch error:', err);
     return res.status(500).json({ message: 'Error fetching rewards.', error: err.message });
@@ -425,60 +426,60 @@ app.post('/api/orders', authenticateToken, async (req, res) => {
   const itemsStr = typeof items === 'string' ? items : JSON.stringify(items);
   const safePointsUsed = Math.max(0, parseInt(pointsUsed) || 0);
 
-  // If points are being used, validate and deduct
-  if (safePointsUsed > 0 && userId) {
-    const userResult = await db.query('SELECT points FROM users WHERE id = $1', [userId]);
-    const user = userResult.rows[0];
-    if (!user || user.points < safePointsUsed) {
-      return res.status(400).json({ message: 'Insufficient points.' });
-    }
-  }
-
-  // Calculate effective total after points discount (1 point = ₱1)
-  const effectiveTotal = Math.max(0, totalAmount - safePointsUsed);
-
-  // Get user tier for points multiplier
-  let multiplier = 1;
-  if (userId) {
-    const userResult = await db.query('SELECT "totalSpent" FROM users WHERE id = $1', [userId]);
-    if (userResult.rows[0]) {
-      const tierInfo = db.calculateTier(Number(userResult.rows[0].totalSpent || 0));
-      multiplier = tierInfo.multiplier;
-    }
-  }
-
-  const basePoints = Math.floor(effectiveTotal / 10);
-  const pointsAwarded = Math.floor(basePoints * multiplier);
-  const createdAt = new Date().toISOString();
-
-  let redemptionCode = null;
-  let status = 'pending';
-  let isRedeemed = false;
-
-  if (type === 'instore') {
-    redemptionCode = crypto.randomUUID();
-    status = 'completed';
-  }
-
-  const sql = `INSERT INTO orders ("userId", items, "totalAmount", "pointsAwarded", "pointsUsed", status, type, "redemptionCode", "isRedeemed", "createdAt") 
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`;
-
-  const params = [userId || null, itemsStr, effectiveTotal, pointsAwarded, safePointsUsed, status, type, redemptionCode, isRedeemed, createdAt];
-
   try {
-    const result = await db.query(sql, params);
+    // If points are being used, validate and deduct
+    if (safePointsUsed > 0 && userId) {
+      const user = await db.get('SELECT points FROM users WHERE id = ?', [userId]);
+      if (!user || user.points < safePointsUsed) {
+        return res.status(400).json({ message: 'Insufficient points.' });
+      }
+    }
+
+    // Calculate effective total after points discount (1 point = ₱1)
+    const effectiveTotal = Math.max(0, totalAmount - safePointsUsed);
+
+    // Get user tier for points multiplier
+    let multiplier = 1;
+    if (userId) {
+      const userRow = await db.get('SELECT totalSpent FROM users WHERE id = ?', [userId]);
+      if (userRow) {
+        const tierInfo = db.calculateTier(Number(userRow.totalSpent || 0));
+        multiplier = tierInfo.multiplier;
+      }
+    }
+
+    const basePoints = Math.floor(effectiveTotal / 10);
+    const pointsAwarded = Math.floor(basePoints * multiplier);
+    const createdAt = new Date().toISOString();
+
+    let redemptionCode = null;
+    let status = 'pending';
+    let isRedeemed = 0;
+
+    if (type === 'instore') {
+      redemptionCode = crypto.randomUUID();
+      status = 'completed';
+    }
+
+    const sql = `INSERT INTO orders (userId, items, totalAmount, pointsAwarded, pointsUsed, status, type, redemptionCode, isRedeemed, createdAt)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+    const params = [userId || null, itemsStr, effectiveTotal, pointsAwarded, safePointsUsed, status, type, redemptionCode, isRedeemed, createdAt];
+
+    const result = await db.run(sql, params);
+    const orderId = result.lastID;
 
     // Deduct points used
     if (safePointsUsed > 0 && userId) {
-      await db.query('UPDATE users SET points = points - $1 WHERE id = $2', [safePointsUsed, userId]);
-      await db.query(
-        'INSERT INTO transactions ("userId", description, "pointsChange", "createdAt") VALUES ($1, $2, $3, $4)',
-        [userId, `Points redeemed on Order #${result.rows[0].id}`, -safePointsUsed, createdAt]
+      await db.run('UPDATE users SET points = points - ? WHERE id = ?', [safePointsUsed, userId]);
+      await db.run(
+        'INSERT INTO transactions (userId, description, pointsChange, createdAt) VALUES (?, ?, ?, ?)',
+        [userId, `Points redeemed on Order #${orderId}`, -safePointsUsed, createdAt]
       );
     }
 
     res.status(201).json({
-      id: result.rows[0].id,
+      id: orderId,
       redemptionCode,
       pointsAwarded,
       pointsUsed: safePointsUsed,
@@ -493,12 +494,13 @@ app.post('/api/orders', authenticateToken, async (req, res) => {
 
 // Get All Orders (Admin)
 app.get('/api/orders', authenticateToken, async (req, res) => {
-  const sql = 'SELECT orders.*, users."fullName" as "userName" FROM orders LEFT JOIN users ON orders."userId" = users.id ORDER BY orders."createdAt" DESC';
+  const sql = 'SELECT orders.*, users.fullName as userName FROM orders LEFT JOIN users ON orders.userId = users.id ORDER BY orders.createdAt DESC';
   try {
-    const result = await db.query(sql);
-    const orders = result.rows.map(order => ({
+    const rows = await db.all(sql);
+    const orders = rows.map(order => ({
       ...order,
       userName: decrypt(order.userName),
+      isRedeemed: Boolean(order.isRedeemed),
       items: typeof order.items === 'string' ? JSON.parse(order.items) : order.items
     }));
     res.json(orders);
@@ -513,14 +515,13 @@ app.put('/api/orders/:id/confirm', authenticateToken, async (req, res) => {
   const { id } = req.params;
 
   try {
-    const orderResult = await db.query("SELECT * FROM orders WHERE id = $1", [id]);
-    const order = orderResult.rows[0];
+    const order = await db.get('SELECT * FROM orders WHERE id = ?', [id]);
 
     if (!order) return res.status(404).json({ message: 'Order not found' });
     if (order.status === 'completed') return res.status(400).json({ message: 'Order already completed' });
 
     // Update order status
-    await db.query("UPDATE orders SET status = 'completed' WHERE id = $1", [id]);
+    await db.run("UPDATE orders SET status = 'completed' WHERE id = ?", [id]);
 
     let tierUpgrade = null;
 
@@ -529,28 +530,28 @@ app.put('/api/orders/:id/confirm', authenticateToken, async (req, res) => {
       const orderAmount = Number(order.totalAmount);
 
       // Get current tier before update
-      const userBefore = await db.query('SELECT "totalSpent" FROM users WHERE id = $1', [order.userId]);
-      const oldTierInfo = db.calculateTier(Number(userBefore.rows[0].totalSpent || 0));
+      const userBefore = await db.get('SELECT totalSpent FROM users WHERE id = ?', [order.userId]);
+      const oldTierInfo = db.calculateTier(Number((userBefore && userBefore.totalSpent) || 0));
 
       // Update points and totalSpent
-      await db.query(
-        'UPDATE users SET points = points + $1, "totalSpent" = "totalSpent" + $2 WHERE id = $3',
+      await db.run(
+        'UPDATE users SET points = points + ?, totalSpent = totalSpent + ? WHERE id = ?',
         [order.pointsAwarded, orderAmount, order.userId]
       );
 
       // Check for tier upgrade
-      const userAfter = await db.query('SELECT "totalSpent" FROM users WHERE id = $1', [order.userId]);
-      const newTierInfo = db.calculateTier(Number(userAfter.rows[0].totalSpent || 0));
+      const userAfter = await db.get('SELECT totalSpent FROM users WHERE id = ?', [order.userId]);
+      const newTierInfo = db.calculateTier(Number((userAfter && userAfter.totalSpent) || 0));
 
       if (newTierInfo.tier !== oldTierInfo.tier) {
         // Update membershipTier
-        await db.query('UPDATE users SET "membershipTier" = $1 WHERE id = $2', [newTierInfo.tier, order.userId]);
+        await db.run('UPDATE users SET membershipTier = ? WHERE id = ?', [newTierInfo.tier, order.userId]);
         tierUpgrade = { from: oldTierInfo.tier, to: newTierInfo.tier };
       }
 
       // Log transaction
-      await db.query(
-        'INSERT INTO transactions ("userId", description, "pointsChange", "createdAt") VALUES ($1, $2, $3, $4)',
+      await db.run(
+        'INSERT INTO transactions (userId, description, pointsChange, createdAt) VALUES (?, ?, ?, ?)',
         [order.userId, `Order #${order.id} Completed (+${newTierInfo.multiplier}× multiplier)`, order.pointsAwarded, new Date().toISOString()]
       );
     }
@@ -571,43 +572,42 @@ app.post('/api/claim-points', authenticateToken, async (req, res) => {
   if (!redemptionCode) return res.status(400).json({ message: 'Redemption code required' });
 
   try {
-    const orderResult = await db.query('SELECT * FROM orders WHERE "redemptionCode" = $1', [redemptionCode]);
-    const order = orderResult.rows[0];
+    const order = await db.get('SELECT * FROM orders WHERE redemptionCode = ?', [redemptionCode]);
 
     if (!order) return res.status(404).json({ message: 'Invalid code' });
     if (order.isRedeemed) return res.status(400).json({ message: 'Points Already Redeemed', alreadyRedeemed: true });
 
     // Mark as redeemed
-    await db.query('UPDATE orders SET "isRedeemed" = true WHERE id = $1', [order.id]);
+    await db.run('UPDATE orders SET isRedeemed = 1 WHERE id = ?', [order.id]);
 
     const orderAmount = Number(order.totalAmount);
 
     // Get current tier for multiplier
-    const userBefore = await db.query('SELECT "totalSpent" FROM users WHERE id = $1', [userId]);
-    const oldTierInfo = db.calculateTier(Number(userBefore.rows[0].totalSpent || 0));
+    const userBefore = await db.get('SELECT totalSpent FROM users WHERE id = ?', [userId]);
+    const oldTierInfo = db.calculateTier(Number((userBefore && userBefore.totalSpent) || 0));
 
     // Award points with multiplier and update totalSpent
     const basePoints = Math.floor(orderAmount / 10);
     const pointsToAward = Math.floor(basePoints * oldTierInfo.multiplier);
 
-    await db.query(
-      'UPDATE users SET points = points + $1, "totalSpent" = "totalSpent" + $2 WHERE id = $3',
+    await db.run(
+      'UPDATE users SET points = points + ?, totalSpent = totalSpent + ? WHERE id = ?',
       [pointsToAward, orderAmount, userId]
     );
 
     // Check for tier upgrade
-    const userAfter = await db.query('SELECT "totalSpent" FROM users WHERE id = $1', [userId]);
-    const newTierInfo = db.calculateTier(Number(userAfter.rows[0].totalSpent || 0));
+    const userAfter = await db.get('SELECT totalSpent FROM users WHERE id = ?', [userId]);
+    const newTierInfo = db.calculateTier(Number((userAfter && userAfter.totalSpent) || 0));
     let tierUpgrade = null;
 
     if (newTierInfo.tier !== oldTierInfo.tier) {
-      await db.query('UPDATE users SET "membershipTier" = $1 WHERE id = $2', [newTierInfo.tier, userId]);
+      await db.run('UPDATE users SET membershipTier = ? WHERE id = ?', [newTierInfo.tier, userId]);
       tierUpgrade = { from: oldTierInfo.tier, to: newTierInfo.tier };
     }
 
     // Log transaction
-    await db.query(
-      'INSERT INTO transactions ("userId", description, "pointsChange", "createdAt") VALUES ($1, $2, $3, $4)',
+    await db.run(
+      'INSERT INTO transactions (userId, description, pointsChange, createdAt) VALUES (?, ?, ?, ?)',
       [userId, `In-store Order #${order.id} (${newTierInfo.multiplier}× multiplier)`, pointsToAward, new Date().toISOString()]
     );
 
@@ -628,8 +628,8 @@ app.post('/api/claim-points', authenticateToken, async (req, res) => {
 // Products CRUD
 app.get('/api/products', async (req, res) => {
   try {
-    const result = await db.query("SELECT * FROM products ORDER BY category, subcategory, price");
-    const products = result.rows.map(p => ({
+    const rows = await db.all('SELECT * FROM products ORDER BY category, subcategory, price');
+    const products = rows.map(p => ({
       ...p,
       price: Number(p.price),
       rating: p.rating ? Number(p.rating) : null,
@@ -644,11 +644,11 @@ app.get('/api/products', async (req, res) => {
 
 app.post('/api/products', authenticateToken, async (req, res) => {
   const { name, description, price, category, subcategory, sizes, rating, badge, image } = req.body;
-  const sql = "INSERT INTO products (name, description, price, category, subcategory, sizes, rating, badge, image) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id";
+  const sql = 'INSERT INTO products (name, description, price, category, subcategory, sizes, rating, badge, image) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)';
   const sizesStr = sizes ? (typeof sizes === 'string' ? sizes : JSON.stringify(sizes)) : null;
   try {
-    const result = await db.query(sql, [name, description, price, category, subcategory, sizesStr, rating, badge, image]);
-    res.json({ id: result.rows[0].id, message: 'Product added successfully' });
+    const result = await db.run(sql, [name, description, price, category, subcategory, sizesStr, rating, badge, image]);
+    res.json({ id: result.lastID, message: 'Product added successfully' });
   } catch (err) {
     console.error("Error adding product:", err);
     return res.status(500).json({ message: 'Error adding product' });
@@ -657,10 +657,10 @@ app.post('/api/products', authenticateToken, async (req, res) => {
 
 app.put('/api/products/:id', authenticateToken, async (req, res) => {
   const { name, description, price, category, subcategory, sizes, rating, badge, image } = req.body;
-  const sql = "UPDATE products SET name = $1, description = $2, price = $3, category = $4, subcategory = $5, sizes = $6, rating = $7, badge = $8, image = $9 WHERE id = $10";
+  const sql = 'UPDATE products SET name = ?, description = ?, price = ?, category = ?, subcategory = ?, sizes = ?, rating = ?, badge = ?, image = ? WHERE id = ?';
   const sizesStr = sizes ? (typeof sizes === 'string' ? sizes : JSON.stringify(sizes)) : null;
   try {
-    await db.query(sql, [name, description, price, category, subcategory, sizesStr, rating, badge, image, req.params.id]);
+    await db.run(sql, [name, description, price, category, subcategory, sizesStr, rating, badge, image, req.params.id]);
     res.json({ message: 'Product updated successfully' });
   } catch (err) {
     console.error("Error updating product:", err);
@@ -670,7 +670,7 @@ app.put('/api/products/:id', authenticateToken, async (req, res) => {
 
 app.delete('/api/products/:id', authenticateToken, async (req, res) => {
   try {
-    await db.query("DELETE FROM products WHERE id = $1", [req.params.id]);
+    await db.run('DELETE FROM products WHERE id = ?', [req.params.id]);
     res.json({ message: 'Product deleted successfully' });
   } catch (err) {
     console.error("Error deleting product:", err);
@@ -682,8 +682,8 @@ app.delete('/api/products/:id', authenticateToken, async (req, res) => {
 app.post('/api/rewards', authenticateToken, async (req, res) => {
   const { title, description, cost } = req.body;
   try {
-    const result = await db.query("INSERT INTO rewards (title, description, cost) VALUES ($1, $2, $3) RETURNING id", [title, description, cost]);
-    res.json({ id: result.rows[0].id, message: 'Reward added successfully' });
+    const result = await db.run('INSERT INTO rewards (title, description, cost) VALUES (?, ?, ?)', [title, description, cost]);
+    res.json({ id: result.lastID, message: 'Reward added successfully' });
   } catch (err) {
     console.error("Error adding reward:", err);
     return res.status(500).json({ message: 'Error adding reward' });
@@ -693,7 +693,7 @@ app.post('/api/rewards', authenticateToken, async (req, res) => {
 app.put('/api/rewards/:id', authenticateToken, async (req, res) => {
   const { title, description, cost } = req.body;
   try {
-    await db.query("UPDATE rewards SET title = $1, description = $2, cost = $3 WHERE id = $4", [title, description, cost, req.params.id]);
+    await db.run('UPDATE rewards SET title = ?, description = ?, cost = ? WHERE id = ?', [title, description, cost, req.params.id]);
     res.json({ message: 'Reward updated successfully' });
   } catch (err) {
     console.error("Error updating reward:", err);
@@ -703,7 +703,7 @@ app.put('/api/rewards/:id', authenticateToken, async (req, res) => {
 
 app.delete('/api/rewards/:id', authenticateToken, async (req, res) => {
   try {
-    await db.query("DELETE FROM rewards WHERE id = $1", [req.params.id]);
+    await db.run('DELETE FROM rewards WHERE id = ?', [req.params.id]);
     res.json({ message: 'Reward deleted successfully' });
   } catch (err) {
     console.error("Error deleting reward:", err);
@@ -714,17 +714,8 @@ app.delete('/api/rewards/:id', authenticateToken, async (req, res) => {
 // Re-seed products endpoint (admin only)
 app.post('/api/admin/reseed-products', authenticateToken, async (req, res) => {
   try {
-    await db.query('DELETE FROM products');
-    // Re-seed with new menu data
-    const { Pool } = require('pg');
-    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-    const client = await pool.connect();
-    try {
-      await db.seedProducts(client);
-    } finally {
-      client.release();
-      await pool.end();
-    }
+    await db.run('DELETE FROM products');
+    await db.seedProducts();
     res.json({ message: 'Products re-seeded successfully.' });
   } catch (err) {
     console.error("Error re-seeding:", err);
@@ -735,8 +726,8 @@ app.post('/api/admin/reseed-products', authenticateToken, async (req, res) => {
 // User Management
 app.get('/api/users', authenticateToken, async (req, res) => {
   try {
-    const result = await db.query('SELECT id, "fullName", email, role, points, "totalSpent", "membershipTier", "createdAt" FROM users');
-    const users = result.rows.map(u => ({
+    const rows = await db.all('SELECT id, fullName, email, role, points, totalSpent, membershipTier, createdAt FROM users');
+    const users = rows.map(u => ({
       ...u,
       fullName: decrypt(u.fullName),
       email: decrypt(u.email),
@@ -753,14 +744,14 @@ app.get('/api/users', authenticateToken, async (req, res) => {
 // Analytics
 app.get('/api/analytics', authenticateToken, async (req, res) => {
   try {
-    const revenueResult = await db.query("SELECT SUM(\"totalAmount\") as total FROM orders WHERE status = 'completed'");
-    const totalRevenue = revenueResult.rows[0].total || 0;
+    const revenueRow = await db.get("SELECT SUM(totalAmount) as total FROM orders WHERE status = 'completed'");
+    const totalRevenue = (revenueRow && revenueRow.total) || 0;
 
-    const ordersResult = await db.query("SELECT COUNT(*) FROM orders");
-    const totalOrders = ordersResult.rows[0].count || 0;
+    const ordersRow = await db.get('SELECT COUNT(*) as count FROM orders');
+    const totalOrders = (ordersRow && ordersRow.count) || 0;
 
-    const usersResult = await db.query("SELECT COUNT(*) FROM users WHERE role = 'user'");
-    const totalUsers = usersResult.rows[0].count || 0;
+    const usersRow = await db.get("SELECT COUNT(*) as count FROM users WHERE role = 'user'");
+    const totalUsers = (usersRow && usersRow.count) || 0;
 
     res.json({
       totalRevenue: Number(totalRevenue),
@@ -776,16 +767,16 @@ app.get('/api/analytics', authenticateToken, async (req, res) => {
 // Analytics Export (for XLSX)
 app.get('/api/analytics/export', authenticateToken, async (req, res) => {
   try {
-    const ordersResult = await db.query(`
-      SELECT orders.id, orders."userId", users."fullName" as "userName", 
-             orders.items, orders."totalAmount", orders."pointsAwarded", 
-             orders."pointsUsed", orders.status, orders.type, orders."createdAt"
-      FROM orders 
-      LEFT JOIN users ON orders."userId" = users.id 
-      ORDER BY orders."createdAt" DESC
+    const rows = await db.all(`
+      SELECT orders.id, orders.userId, users.fullName as userName,
+             orders.items, orders.totalAmount, orders.pointsAwarded,
+             orders.pointsUsed, orders.status, orders.type, orders.createdAt
+      FROM orders
+      LEFT JOIN users ON orders.userId = users.id
+      ORDER BY orders.createdAt DESC
     `);
 
-    const exportData = ordersResult.rows.map(order => {
+    const exportData = rows.map(order => {
       let itemsStr;
       try {
         itemsStr = typeof order.items === 'string' ? order.items : JSON.stringify(order.items || []);
