@@ -1,6 +1,6 @@
 # ☕ InsteaG — Loyalty & Rewards Platform
 
-A full-stack loyalty and rewards web application for a coffee shop, built with **React + Vite** on the frontend and **Node.js + Express + PostgreSQL** on the backend. Customers earn points on every purchase, climb membership tiers, redeem rewards, and place orders — all through a sleek, mobile-first interface with dark mode support.
+A full-stack loyalty and rewards web application for a coffee shop, built with **React + Vite** on the frontend and **Node.js + Express + SQLite** on the backend. Customers earn points on every purchase, climb membership tiers, redeem rewards, and place orders — all through a sleek, mobile-first interface with dark mode support.
 
 ---
 
@@ -50,7 +50,7 @@ A full-stack loyalty and rewards web application for a coffee shop, built with *
 | **Frontend** | [React 19](https://react.dev/), [Vite 7](https://vitejs.dev/), [Tailwind CSS 4](https://tailwindcss.com/), [React Router 7](https://reactrouter.com/) |
 | **UI** | [React Icons](https://react-icons.github.io/react-icons/), [Recharts](https://recharts.org/) (analytics), [QRCode.react](https://github.com/zpao/qrcode.react), [@yudiel/react-qr-scanner](https://github.com/yudielcurbelo/react-qr-scanner) |
 | **Backend** | [Node.js](https://nodejs.org/), [Express 5](https://expressjs.com/) |
-| **Database** | [PostgreSQL](https://www.postgresql.org/) (via [Supabase](https://supabase.com/)) |
+| **Database** | [SQLite](https://www.sqlite.org/) (`sqlite3`, stored in `server/database.db`) |
 | **Auth** | [jsonwebtoken](https://github.com/auth0/node-jsonwebtoken), [bcrypt](https://github.com/kelektiv/node.bcrypt.js), [Google Auth Library](https://github.com/googleapis/google-auth-library-nodejs), [@react-oauth/google](https://github.com/MohamedAttaallah/react-oauth) |
 | **Email** | [Nodemailer](https://nodemailer.com/) (Gmail SMTP) |
 | **Export** | [SheetJS (xlsx)](https://sheetjs.com/) |
@@ -66,7 +66,8 @@ system-project/
 │   └── index.js
 ├── server/                 # Express backend (local dev)
 │   ├── index.js            # API routes & middleware
-│   ├── database.js         # PostgreSQL init, schema, seeds, tier logic
+│   ├── database.js         # SQLite init, schema, migrations, seeds, tier logic
+│   ├── database.db         # SQLite database file (created/migrated automatically)
 │   └── .env                # Environment variables (not committed)
 ├── src/
 │   ├── App.jsx             # Router & provider setup
@@ -119,7 +120,6 @@ system-project/
 
 - **Node.js** v18+
 - **npm** v9+
-- A **PostgreSQL** database (e.g., [Supabase](https://supabase.com/) free tier)
 
 ### Installation
 
@@ -144,10 +144,11 @@ system-project/
 
    Create `server/.env` with the following:
    ```env
-   DATABASE_URL=postgresql://<user>:<password>@<host>:<port>/<database>
    EMAIL_USER=your-email@gmail.com
    EMAIL_PASS=your-app-password
    CLIENT_URL=http://localhost:5173
+   # Optional: override default server/database.db path
+   # SQLITE_DB_PATH=/path/to/database.db
    ```
 
    > **Note:** For Gmail, use an [App Password](https://support.google.com/accounts/answer/185833) rather than your account password.
@@ -168,7 +169,7 @@ npm run server
 npm run dev
 ```
 
-The database schema and seed data (products, rewards, admin account) are created automatically on first server start.
+The SQLite database file (`server/database.db`), schema, migrations, and seed data (products, rewards, admin account) are created and applied automatically on first server start.
 
 ### Default Admin Credentials
 
@@ -183,13 +184,9 @@ The database schema and seed data (products, rewards, admin account) are created
 
 ## 🌐 Deployment
 
-The project is configured for **Vercel** deployment:
+The project includes a `vercel.json` configuration for frontend + serverless API routing, though **SQLite uses a local file (`server/database.db`)** and is best suited for local or persistent-disk hosting rather than ephemeral serverless environments (where filesystem writes are not persisted across invocations).
 
-- The frontend is built by Vite and served as static files
-- API routes are proxied through `vercel.json` rewrites to a serverless function at `/api`
-- The PostgreSQL database is hosted externally (e.g., Supabase)
-
-Set the same environment variables from `server/.env` as Vercel Environment Variables in your project settings.
+Set the email environment variables from `server/.env` in your hosting environment.
 
 ---
 
